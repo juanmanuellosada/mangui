@@ -37,6 +37,8 @@ function makeParsed(lines: ParsedStatementLine[]): ParsedStatement {
     stamp_tax: null,
     lines,
     upcoming_installments: null,
+    previous_payment_ars: null,
+    previous_payment_usd: null,
   }
 }
 

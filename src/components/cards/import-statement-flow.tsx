@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useMemo, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Check, Clock, FileText, FileUp, Loader2, Repeat, Sparkles, X } from "lucide-react"
 import { format, parseISO } from "date-fns"
@@ -51,6 +51,12 @@ import {
   type StatementPreviewGroup,
   type StatementPreviewLine,
 } from "@/lib/statement-import"
+import {
+  computePreviousPaymentFix,
+  buildPreviousPaymentFixPayload,
+  fetchPreviousStatements,
+} from "@/lib/statement-previous-payment"
+import { PreviousPaymentFixBlock } from "@/components/cards/previous-payment-fix-block"
 import type { Tables } from "@/lib/database.types"
 
 type Account = Tables<"accounts">
@@ -391,6 +397,9 @@ export function ImportStatementFlow({
   const [stampTax, setStampTax] = useState("0")
   const [lines, setLines] = useState<ReviewLine[]>([])
   const [saving, setSaving] = useState(false)
+  // PDF interpretado, para detectar si corresponde corregir el pago del resumen anterior.
+  const [parsedStatement, setParsedStatement] = useState<ParsedStatement | null>(null)
+  const [fixPreviousPayment, setFixPreviousPayment] = useState(true)
   // Tabla "Cuotas a vencer" del PDF (índice 0 = este resumen, índice N =
   // ciclo futuro N): fuente de verdad para el total de cuotas proyectadas de
   // cada ciclo futuro cuando el PDF la trae. null si no vino.
@@ -420,6 +429,20 @@ export function ImportStatementFlow({
   )
 
   const selectedAccount = cardAccounts.find((a) => a.id === selectedAccountId) ?? null
+
+  const hasSettlesPrevious = !!parsedStatement?.lines.some((l) => l.settles_previous && l.is_refund)
+  const { data: previousStatements } = useQuery({
+    queryKey: ["card_statements", "previous", selectedAccount?.id, closeDate],
+    queryFn: () => fetchPreviousStatements(createClient(), selectedAccount!.id, closeDate!),
+    enabled: open && hasSettlesPrevious && !!selectedAccount && !!closeDate,
+  })
+  const previousPaymentFix = useMemo(
+    () =>
+      parsedStatement && previousStatements
+        ? computePreviousPaymentFix({ ...parsedStatement, close_date: closeDate }, previousStatements)
+        : null,
+    [parsedStatement, previousStatements, closeDate]
+  )
   const accountCurrency: "ARS" | "USD" = (selectedAccount?.currency as "ARS" | "USD") ?? "ARS"
 
   const selectedCount = lines.filter((l) => l.selected).length
@@ -524,6 +547,8 @@ export function ImportStatementFlow({
     setStampTax("0")
     setLines([])
     setSaving(false)
+    setParsedStatement(null)
+    setFixPreviousPayment(true)
     setUpcomingInstallmentsTable(null)
     setApprovedOffsets(new Set())
     setExpandedOffset(0)
@@ -589,6 +614,8 @@ export function ImportStatementFlow({
     }
     setCloseDate(defaultClose)
     setDueDate(defaultDue)
+    setParsedStatement(parsed)
+    setFixPreviousPayment(true)
     setTotalArs(parsed.total_ars != null ? String(parsed.total_ars) : "")
     setTotalUsd(parsed.total_usd != null ? String(parsed.total_usd) : "")
     setStampTax(parsed.stamp_tax != null ? String(parsed.stamp_tax) : "0")
@@ -688,6 +715,9 @@ export function ImportStatementFlow({
           lines: reviewLines,
           upcoming_installments_table: upcomingInstallmentsTable,
         })
+        if (previousPaymentFix && fixPreviousPayment) {
+          payload = { ...payload, previous_payment_fix: buildPreviousPaymentFixPayload(previousPaymentFix) }
+        }
       } catch (err) {
         toast.error("No se pudo armar el resumen", {
           description: err instanceof Error ? err.message : undefined,
@@ -707,7 +737,10 @@ export function ImportStatementFlow({
       // sin recargar la página.
       queryClient.invalidateQueries({ queryKey: RECURRING_KEY })
 
-      toast.success(`Importamos tu resumen: ${result.movements_created} movimientos`)
+      toast.success(
+        `Importamos tu resumen: ${result.movements_created} movimientos` +
+          (result.previous_payment_fixed ? " · pago del resumen anterior corregido" : "")
+      )
 
       // Best-effort: adjuntar el PDF original al statement recién creado.
       if (file && file.size <= MAX_ATTACHMENT_SIZE) {
@@ -991,6 +1024,14 @@ export function ImportStatementFlow({
                 className="tabular-nums"
               />
             </div>
+
+            {previousPaymentFix && (
+              <PreviousPaymentFixBlock
+                fix={previousPaymentFix}
+                checked={fixPreviousPayment}
+                onCheckedChange={setFixPreviousPayment}
+              />
+            )}
 
             {totalMismatch && (
               <p className="text-[11px] text-amber-600">

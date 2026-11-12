@@ -283,13 +283,15 @@ function RegisterPaymentDialog({
   // Determine which currencies are present in the cycle.
   // For unpaid cycles: use live totalsByCurrency.
   // For paid cycles: use the stored statement totals.
-  const { ARS: arsCycleTotal, USD: usdCycleTotal } = cycle.totalsByCurrency
-  const hasARS = isPaidCycle
-    ? (cycle.statement?.total_amount ?? 0) > 0
-    : arsCycleTotal > 0
-  const hasUSD = isPaidCycle
-    ? (cycle.statement?.total_amount_usd ?? 0) > 0
-    : usdCycleTotal > 0
+  // Si hay un resumen guardado (el verificador deja el total del PDF), manda ese
+  // total; los totales vivos del ciclo son sólo el respaldo cuando no hay.
+  const liveTotals = cycle.totalsByCurrency
+  const statementArs = cycle.statement?.total_amount ?? 0
+  const statementUsd = cycle.statement?.total_amount_usd ?? 0
+  const arsCycleTotal = statementArs > 0 ? statementArs : liveTotals.ARS
+  const usdCycleTotal = statementUsd > 0 ? statementUsd : liveTotals.USD
+  const hasARS = isPaidCycle ? statementArs > 0 : arsCycleTotal > 0
+  const hasUSD = isPaidCycle ? statementUsd > 0 : usdCycleTotal > 0
   const isMultiCurrency = hasARS && hasUSD
 
   // Per-currency initial amounts

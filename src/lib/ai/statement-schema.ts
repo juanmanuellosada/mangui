@@ -61,6 +61,15 @@ export const parsedStatementSchema = z.object({
   total_ars: z.number().nullable().default(null),
   total_usd: z.number().nullable().default(null),
   stamp_tax: z.number().nullable().default(null),
+  /**
+   * Suma (en positivo) de las líneas "SU PAGO EN PESOS" del bloque
+   * consolidado / SALDO ANTERIOR: lo que el banco dice que efectivamente
+   * pagaste del resumen anterior. null si el PDF no trae ese bloque. Ver
+   * computePreviousPaymentFix (statement-previous-payment.ts).
+   */
+  previous_payment_ars: z.number().nullable().default(null),
+  /** Ídem previous_payment_ars para "SU PAGO EN USD" / dólares. */
+  previous_payment_usd: z.number().nullable().default(null),
   lines: z.array(parsedStatementLineSchema),
   /**
    * Tabla "Cuotas a vencer" del resumen (si el PDF la trae): un total de

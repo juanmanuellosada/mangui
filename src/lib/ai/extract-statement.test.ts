@@ -31,6 +31,8 @@ function parsed(lines: ParsedStatementLine[], close_date: string | null): Parsed
     stamp_tax: 2877.57,
     lines,
     upcoming_installments: null,
+    previous_payment_ars: null,
+    previous_payment_usd: null,
   }
 }
 

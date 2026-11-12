@@ -57,6 +57,12 @@ import {
   type ReconcilePlan,
   type StatementMismatch,
 } from "@/lib/statement-reconcile"
+import {
+  computePreviousPaymentFix,
+  buildPreviousPaymentFixPayload,
+  fetchPreviousStatements,
+} from "@/lib/statement-previous-payment"
+import { PreviousPaymentFixBlock } from "@/components/cards/previous-payment-fix-block"
 import type { Tables } from "@/lib/database.types"
 
 type Account = Tables<"accounts">
@@ -362,6 +368,21 @@ export function CorroborateStatementFlow({
   /** Correcciones de importe tildadas, por id del movimiento cargado. Arrancan en true. */
   const [fixSelected, setFixSelected] = useState<Record<string, boolean>>({})
   const [saving, setSaving] = useState(false)
+  const [fixPreviousPayment, setFixPreviousPayment] = useState(true)
+
+  const hasSettlesPrevious = !!parsed?.lines.some((l) => l.settles_previous && l.is_refund)
+  const { data: previousStatements } = useQuery({
+    queryKey: ["card_statements", "previous", account.id, cycle.closeDate],
+    queryFn: () => fetchPreviousStatements(createClient(), account.id, cycle.closeDate),
+    enabled: open && hasSettlesPrevious,
+  })
+  const previousPaymentFix = useMemo(
+    () =>
+      parsed && previousStatements
+        ? computePreviousPaymentFix({ ...parsed, close_date: cycle.closeDate }, previousStatements)
+        : null,
+    [parsed, previousStatements, cycle.closeDate]
+  )
 
   const { data: purchases = [], isLoading: purchasesLoading } = useQuery({
     queryKey: [...INSTALLMENTS_KEY, "descriptions", account.id],
@@ -433,6 +454,7 @@ export function CorroborateStatementFlow({
     setReprojectLines([])
     setDeleteSelected({})
     setFixSelected({})
+    setFixPreviousPayment(true)
     setSaving(false)
   }
 
@@ -569,6 +591,9 @@ export function CorroborateStatementFlow({
             ? parsed.upcoming_installments.map((e) => e.amount)
             : null,
       })
+      if (previousPaymentFix && fixPreviousPayment) {
+        payload.previous_payment_fix = buildPreviousPaymentFixPayload(previousPaymentFix)
+      }
 
       const supabase = createClient()
       const result = await saveImportedStatement(supabase, payload)
@@ -583,6 +608,7 @@ export function CorroborateStatementFlow({
       if (result.movements_created > 0) partes.push(`${result.movements_created} agregado${result.movements_created === 1 ? "" : "s"}`)
       if ((result.movements_updated ?? 0) > 0) partes.push(`${result.movements_updated} corregido${result.movements_updated === 1 ? "" : "s"}`)
       if ((result.movements_deleted ?? 0) > 0) partes.push(`${result.movements_deleted} eliminado${result.movements_deleted === 1 ? "" : "s"}`)
+      if (result.previous_payment_fixed) partes.push("pago del resumen anterior corregido")
       toast.success(
         partes.length > 0 ? `Resumen corroborado: ${partes.join(" · ")}` : "Resumen corroborado"
       )
@@ -618,7 +644,7 @@ export function CorroborateStatementFlow({
         title={step === "upload" ? "Corroborar con IA" : "Revisar diferencias"}
         footer={
           step === "diff" ? (
-            noDifferences && (!plan || plan.empty) ? (
+            noDifferences && (!plan || plan.empty) && !previousPaymentFix ? (
               <Button
                 variant="outline"
                 onClick={() => handleOpenChange(false)}
@@ -629,10 +655,16 @@ export function CorroborateStatementFlow({
             ) : (
               <Button
                 onClick={handleApply}
-                disabled={saving || !plan || plan.empty}
+                disabled={saving || !plan || (plan.empty && !(previousPaymentFix && fixPreviousPayment))}
                 className="w-full press-effect font-semibold"
               >
-                {saving ? "Aplicando…" : plan && !plan.empty ? applyLabel(plan) : "Elegí qué aplicar"}
+                {saving
+                  ? "Aplicando…"
+                  : plan && !plan.empty
+                    ? applyLabel(plan)
+                    : previousPaymentFix && fixPreviousPayment
+                      ? "Corregir el pago registrado"
+                      : "Elegí qué aplicar"}
               </Button>
             )
           ) : undefined
@@ -739,6 +771,14 @@ export function CorroborateStatementFlow({
                 <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Sobran</p>
               </div>
             </div>
+
+            {previousPaymentFix && (
+              <PreviousPaymentFixBlock
+                fix={previousPaymentFix}
+                checked={fixPreviousPayment}
+                onCheckedChange={setFixPreviousPayment}
+              />
+            )}
 
             {noDifferences ? (
               <p className="text-sm text-muted-foreground text-center py-6">

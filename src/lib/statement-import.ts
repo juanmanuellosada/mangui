@@ -4,6 +4,7 @@ import type { Database, Json } from "@/lib/database.types"
 import type { ParsedStatement } from "@/lib/ai/statement-schema"
 import { normalizeNote, extractKeyword } from "@/lib/rules"
 import { toDateString } from "@/lib/cards"
+import type { PreviousPaymentFixPayload } from "@/lib/statement-previous-payment"
 
 export type { ParsedStatement, ParsedStatementLine } from "@/lib/ai/statement-schema"
 
@@ -178,6 +179,12 @@ export interface StatementImportPayload {
   stamp_tax: number
   lines: StatementImportPayloadLine[]
   installment_purchases: StatementImportPayloadPurchase[]
+  /**
+   * Corrección opcional del pago registrado del resumen anterior (migración
+   * 0061). Se agrega sólo cuando el usuario la confirma en la pantalla de
+   * revisión; ver computePreviousPaymentFix.
+   */
+  previous_payment_fix?: PreviousPaymentFixPayload
 }
 
 type LineKind = "installment" | "subscription" | "simple"
@@ -689,6 +696,8 @@ export interface SaveImportedStatementResult {
   movements_deleted?: number
   /** Correcciones de importe aplicadas (payload.amount_updates, migración 0059). Ausente en RPCs viejas. */
   movements_updated?: number
+  /** true si se corrigió el pago del resumen anterior (payload.previous_payment_fix, migración 0061). Ausente en RPCs viejas. */
+  previous_payment_fixed?: boolean
 }
 
 /** Llama a la RPC import_card_statement con el payload ya armado. */
