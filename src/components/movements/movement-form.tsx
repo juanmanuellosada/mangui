@@ -15,6 +15,7 @@ import { MangoSelect } from "@/components/ui/mango-select"
 import { CurrencyToggle } from "@/components/ui/currency-toggle"
 import { MangoDatePicker } from "@/components/ui/mango-date-picker"
 import { TagsInput } from "@/components/ui/tags-input"
+import { MovementImpact } from "@/components/movements/movement-impact"
 import { TransferForm, type TransferFormValues } from "@/components/transfers/transfer-form"
 import { cn } from "@/lib/utils"
 import { formatCurrency } from "@/lib/utils"
@@ -102,6 +103,8 @@ interface MovementFormProps {
   initialMode?: MovementMode
   /** When provided, the form is pre-filled via handleAiResult on mount (once). */
   initialAiResult?: AiExtractResult
+  /** Edit mode: id of the persisted movement, excluded from the budget/goal impact preview. */
+  editingMovementId?: string
 }
 
 export { resolveAiAccount } from "@/components/movements/movement-form-ai"
@@ -120,6 +123,7 @@ export function MovementForm({
   onAttachmentDeleted,
   initialMode,
   initialAiResult,
+  editingMovementId,
 }: MovementFormProps) {
   const today = todayAR()
   const isDemo = useIsDemo()
@@ -928,6 +932,27 @@ export function MovementForm({
               </div>
             </div>
           )}
+
+          {/* Budget / goal impact preview */}
+          <MovementImpact
+            excludeMovementId={editingMovementId}
+            draft={(() => {
+              // Cuotas: only the first installment lands at this date; the rest are future.
+              const draftAmount = safeCuotas >= 2 && cuotaAmount > 0 ? cuotaAmount : amount
+              const converted = isCrossCurrency ? (convertedAmount ?? previewConverted) : null
+              return {
+                type,
+                is_future: false,
+                date: dateStr,
+                category_id: categoryId ?? null,
+                account_id: accountId,
+                amount: Number(draftAmount) || 0,
+                converted_amount:
+                  converted !== null && amount > 0 ? Math.round(converted * (draftAmount / amount) * 100) / 100 : null,
+                original_currency: originalCurrency,
+              }
+            })()}
+          />
 
           {/* Descripción (nota) */}
           <div className="space-y-1.5">

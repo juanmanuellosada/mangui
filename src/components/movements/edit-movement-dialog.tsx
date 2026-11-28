@@ -303,6 +303,7 @@ export function EditMovementDialog({
         submitLabel="Guardar cambios"
         existingAttachments={existingAttachments}
         onAttachmentDeleted={() => refetchAttachments()}
+        editingMovementId={movement.id}
       />
 
       {/* Scope choice — only shown for cuotas that have other unpaid siblings */}
