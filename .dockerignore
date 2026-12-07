@@ -1,0 +1,11 @@
+.env*
+!.env.example
+node_modules
+.next
+.git
+docker/db
+design-mockups
+e2e
+openspec
+odd
+*.tsbuildinfo
