@@ -11,7 +11,7 @@ import { Loader2, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/auth-client";
 import { cn } from "@/lib/utils";
 
 const loginSchema = z.object({
@@ -21,13 +21,14 @@ const loginSchema = z.object({
 
 type LoginValues = z.infer<typeof loginSchema>;
 
-function getAuthErrorMessage(code: string): string {
+function getAuthErrorMessage(code: string, status?: number): string {
+  if (status === 429) code = "TOO_MANY_REQUESTS";
   switch (code) {
-    case "invalid_credentials":
+    case "INVALID_EMAIL_OR_PASSWORD":
       return "Email o contraseña incorrectos. Verificá tus datos.";
-    case "email_not_confirmed":
+    case "EMAIL_NOT_VERIFIED":
       return "Todavía no confirmaste tu email. Revisá tu bandeja de entrada.";
-    case "over_email_send_rate_limit":
+    case "TOO_MANY_REQUESTS":
       return "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
     default:
       return "Ocurrió un error al iniciar sesión. Intentá de nuevo.";
@@ -53,14 +54,13 @@ export function LoginForm({ oauthError }: LoginFormProps) {
 
   async function onSubmit(values: LoginValues) {
     setLoading(true);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
+    const { error } = await authClient.signIn.email({
       email: values.email,
       password: values.password,
     });
 
     if (error) {
-      toast.error(getAuthErrorMessage(error.code ?? ""));
+      toast.error(getAuthErrorMessage(error.code ?? "", error.status));
       setLoading(false);
       return;
     }
@@ -70,12 +70,10 @@ export function LoginForm({ oauthError }: LoginFormProps) {
   }
 
   async function handleGoogleSignIn() {
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { error } = await authClient.signIn.social({
       provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/inicio`,
-      },
+      callbackURL: "/inicio",
+      errorCallbackURL: "/login?error=oauth",
     });
     if (error) {
       toast.error("No se pudo iniciar sesión con Google, probá de nuevo.");

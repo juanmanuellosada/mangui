@@ -4,6 +4,7 @@ vi.mock("@/lib/demo", () => ({ getIsDemo: vi.fn() }))
 vi.mock("@/lib/mercadopago", () => ({ preApproval: { update: vi.fn() } }))
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }))
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }))
+vi.mock("@/lib/auth/admin", () => ({ deleteAuthUser: vi.fn() }))
 
 import { purgeStoragePrefix, type StorageBucket } from "./account"
 

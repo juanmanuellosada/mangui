@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getIsDemo } from "@/lib/demo"
 import { preApproval } from "@/lib/mercadopago"
 import { createClient } from "@/lib/supabase/server"
+import { deleteAuthUser } from "@/lib/auth/admin"
 
 const STORAGE_BUCKETS = ["attachments", "icons"] as const
 const STORAGE_PAGE_SIZE = 100
@@ -202,7 +203,10 @@ export async function deleteAccount(
   }
 
   // 8. Delete the auth user — cascades all remaining FK ON DELETE CASCADE tables
-  const { error: deleteUserErr } = await admin.auth.admin.deleteUser(userId)
+  const deleteUserErr = await deleteAuthUser(userId).then(
+    () => null,
+    (err: unknown) => err
+  )
   if (deleteUserErr) {
     console.error("[account/deleteAccount] deleteUser error", { deleteUserErr })
     return {

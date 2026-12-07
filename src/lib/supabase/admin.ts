@@ -1,23 +1,11 @@
 import "server-only"
-import { createClient as createSupabaseClient } from "@supabase/supabase-js"
-import type { Database } from "@/lib/database.types"
+import { postgrestClient, signPostgrestToken } from "./postgrest"
 
 /**
- * Service-role Supabase client. Bypasses RLS.
- * Use ONLY in server-side code (route handlers, server actions).
- * Returns null when SUPABASE_SERVICE_ROLE_KEY is not set.
+ * Service-role client. Bypasses RLS and is the only role the billing trigger
+ * on profiles lets write plan / Mercado Pago fields.
+ * Use ONLY in server-side code (route handlers, server actions, crons).
  */
 export function createAdminClient() {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!serviceKey) {
-    console.warn(
-      "[admin] SUPABASE_SERVICE_ROLE_KEY is not set — admin client unavailable."
-    )
-    return null
-  }
-  return createSupabaseClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    serviceKey,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  )
+  return postgrestClient(signPostgrestToken({ role: "service_role" }))
 }

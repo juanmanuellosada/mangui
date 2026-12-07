@@ -10,7 +10,7 @@ import { Loader2, MailCheck, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/auth-client";
 import { cn } from "@/lib/utils";
 
 const schema = z.object({
@@ -29,9 +29,9 @@ export function ForgotPasswordForm() {
   } = useForm<Values>({ resolver: zodResolver(schema) });
 
   async function onSubmit(values: Values) {
-    const supabase = createClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(values.email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+    const { error } = await authClient.requestPasswordReset({
+      email: values.email,
+      redirectTo: "/reset-password",
     });
 
     if (error) {

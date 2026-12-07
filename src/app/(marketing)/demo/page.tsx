@@ -3,7 +3,6 @@
 import { useEffect } from "react";
 import { BrandLockup } from "@/components/brand-lockup";
 import { signInAsDemo } from "@/app/actions/auth";
-import { createClient } from "@/lib/supabase/client";
 
 export default function DemoPage() {
   useEffect(() => {
@@ -14,11 +13,6 @@ export default function DemoPage() {
         const res = await signInAsDemo();
         if (cancelled) return;
         if (res.ok) {
-          const supabase = createClient();
-          await supabase.auth.setSession({
-            access_token: res.access_token,
-            refresh_token: res.refresh_token,
-          });
           window.location.assign("/inicio");
         } else {
           window.location.assign("/login?demo=error");

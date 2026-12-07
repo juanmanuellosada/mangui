@@ -10,7 +10,7 @@ import { Loader2, MailCheck, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/auth-client";
 import { cn } from "@/lib/utils";
 
 const registerSchema = z.object({
@@ -25,14 +25,16 @@ const registerSchema = z.object({
 
 type RegisterValues = z.infer<typeof registerSchema>;
 
-function getAuthErrorMessage(code: string): string {
+function getAuthErrorMessage(code: string, status?: number): string {
+  if (status === 429) code = "TOO_MANY_REQUESTS";
   switch (code) {
-    case "user_already_exists":
-    case "email_exists":
+    case "USER_ALREADY_EXISTS":
+    case "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL":
       return "Ya existe una cuenta con ese email. ¿Querés iniciar sesión?";
-    case "weak_password":
+    case "PASSWORD_TOO_SHORT":
+    case "PASSWORD_TOO_LONG":
       return "La contraseña es demasiado débil. Usá al menos 8 caracteres con mayúsculas y números.";
-    case "over_email_send_rate_limit":
+    case "TOO_MANY_REQUESTS":
       return "Demasiados intentos. Esperá unos minutos y volvé a intentar.";
     default:
       return "Ocurrió un error al crear la cuenta. Intentá de nuevo.";
@@ -53,12 +55,10 @@ export function RegisterForm() {
   });
 
   async function handleGoogleSignIn() {
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { error } = await authClient.signIn.social({
       provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/inicio`,
-      },
+      callbackURL: "/inicio",
+      errorCallbackURL: "/login?error=oauth",
     });
     if (error) {
       toast.error("No se pudo iniciar sesión con Google, probá de nuevo.");
@@ -66,20 +66,15 @@ export function RegisterForm() {
   }
 
   async function onSubmit(values: RegisterValues) {
-    const supabase = createClient();
-    const { error } = await supabase.auth.signUp({
+    const { error } = await authClient.signUp.email({
       email: values.email,
       password: values.password,
-      options: {
-        data: {
-          full_name: values.name,
-        },
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/inicio`,
-      },
+      name: values.name,
+      callbackURL: "/inicio",
     });
 
     if (error) {
-      toast.error(getAuthErrorMessage(error.code ?? ""));
+      toast.error(getAuthErrorMessage(error.code ?? "", error.status));
       return;
     }
 

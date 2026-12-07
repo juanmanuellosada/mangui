@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { format, parseISO } from "date-fns"
 import { es } from "date-fns/locale"
-import { createClient as createSbClient } from "@supabase/supabase-js"
+import { createAnonClient } from "@/lib/supabase/postgrest"
 import { SueldoCalculator } from "./calculator"
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -15,10 +15,7 @@ export const revalidate = 86400
 
 async function fetchIpcData(): Promise<IpcPoint[]> {
   try {
-    const sb = createSbClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    )
+    const sb = createAnonClient()
     const { data, error } = await sb
       .from("inflation_index")
       .select("period, ipc")

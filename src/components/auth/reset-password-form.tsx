@@ -10,7 +10,7 @@ import { Loader2, Eye, EyeOff, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth/auth-client";
 import { cn } from "@/lib/utils";
 
 const schema = z
@@ -42,10 +42,11 @@ export function ResetPasswordForm() {
   } = useForm<Values>({ resolver: zodResolver(schema) });
 
   async function onSubmit(values: Values) {
-    const supabase = createClient();
-    const { error } = await supabase.auth.updateUser({
-      password: values.password,
-    });
+    // The emailed link lands on /reset-password?token=…
+    const token = new URLSearchParams(window.location.search).get("token");
+    const { error } = token
+      ? await authClient.resetPassword({ newPassword: values.password, token })
+      : { error: new Error("missing token") };
 
     if (error) {
       toast.error("No se pudo actualizar la contraseña. El enlace puede haber expirado.");
@@ -54,7 +55,8 @@ export function ResetPasswordForm() {
 
     setDone(true);
     toast.success("Contraseña actualizada correctamente.");
-    setTimeout(() => router.push("/inicio"), 1500);
+    // Better Auth does not open a session on reset: sign in with the new password.
+    setTimeout(() => router.push("/login"), 1500);
   }
 
   if (done) {

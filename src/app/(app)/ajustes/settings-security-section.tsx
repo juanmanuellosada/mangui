@@ -12,7 +12,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Separator } from "@/components/ui/separator"
-import { createClient } from "@/lib/supabase/client"
+import { authClient } from "@/lib/auth/auth-client"
+import { updatePassword } from "@/app/actions/auth"
 import { useIsDemo } from "@/lib/use-is-demo"
 
 interface AuthMethods {
@@ -21,23 +22,14 @@ interface AuthMethods {
 }
 
 async function fetchAuthMethods(): Promise<AuthMethods> {
-  const supabase = createClient()
-
-  // Refresh session first so the JWT reflects any recently-linked providers.
-  await supabase.auth.refreshSession().catch(() => {})
-
-  // getUserIdentities() hits the server and always returns the authoritative list,
-  // unlike app_metadata.providers which can be stale right after linking.
-  const { data: idData } = await supabase.auth.getUserIdentities()
-  const providers: string[] = idData?.identities?.map((i) => i.provider) ?? []
-
-  // Still need getUser() to know if the session is valid at all.
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { hasGoogle: false, hasPassword: false }
+  // Linked accounts of the signed-in user ("credential" is email + password).
+  const { data: accounts, error } = await authClient.listAccounts()
+  if (error || !accounts) return { hasGoogle: false, hasPassword: false }
+  const providers = accounts.map((a) => a.providerId)
 
   return {
     hasGoogle: providers.includes("google"),
-    hasPassword: providers.includes("email"),
+    hasPassword: providers.includes("credential"),
   }
 }
 
@@ -76,10 +68,10 @@ export function SecuritySection() {
     if (isDemo || linkingGoogle) return
     setLinkingGoogle(true)
     try {
-      const supabase = createClient()
-      const { error } = await supabase.auth.linkIdentity({
+      const { error } = await authClient.linkSocial({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback?next=/ajustes` },
+        callbackURL: "/ajustes",
+        errorCallbackURL: "/ajustes",
       })
       if (error) {
         console.error("[SecuritySection] linkIdentity error:", error)
@@ -95,12 +87,8 @@ export function SecuritySection() {
 
   const passwordMutation = useMutation({
     mutationFn: async (values: PasswordFormValues) => {
-      const supabase = createClient()
-      // Note: if "Secure password change" is enabled in Supabase Dashboard,
-      // updateUser({ password }) may require prior reauthentication. That setting
-      // is off by default, so this works for most projects out of the box.
-      const { error } = await supabase.auth.updateUser({ password: values.password })
-      if (error) throw error
+      const result = await updatePassword(values.password)
+      if (!result.ok) throw new Error(result.error)
     },
     onSuccess: () => {
       toast.success("Contraseña actualizada")

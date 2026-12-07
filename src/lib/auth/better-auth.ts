@@ -45,13 +45,15 @@ const google =
       }
     : undefined
 
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  options: "-c search_path=auth",
+})
+
 export const auth = betterAuth({
   baseURL: appUrl,
   secret: process.env.BETTER_AUTH_SECRET,
-  database: new Pool({
-    connectionString: process.env.DATABASE_URL,
-    options: "-c search_path=auth",
-  }),
+  database: pool,
   user: {
     modelName: "users",
     additionalFields: {
@@ -61,6 +63,11 @@ export const auth = betterAuth({
   },
   advanced: {
     database: { generateId: "uuid" },
+  },
+  session: {
+    // Every browser data request goes through /rest/v1 and reads the session:
+    // a short signed cookie cache avoids a database round trip each time.
+    cookieCache: { enabled: true, maxAge: 5 * 60 },
   },
   account: {
     accountLinking: { enabled: true, trustedProviders: ["google"] },
@@ -99,6 +106,25 @@ export const auth = betterAuth({
     },
   },
   socialProviders: google,
+  databaseHooks: {
+    account: {
+      create: {
+        // Was in /auth/callback: copy the Google photo into profiles.avatar_url,
+        // only when the profile has none (never overwrite an uploaded photo).
+        after: async (account) => {
+          if (account.providerId !== "google") return
+          await pool
+            .query(
+              `UPDATE public.profiles p SET avatar_url = u.image
+                 FROM auth.users u
+                WHERE p.id = $1 AND u.id = p.id AND p.avatar_url IS NULL AND u.image IS NOT NULL`,
+              [account.userId]
+            )
+            .catch((err) => console.error("[auth] avatar sync failed", err))
+        },
+      },
+    },
+  },
   plugins: [nextCookies()],
 })
 
