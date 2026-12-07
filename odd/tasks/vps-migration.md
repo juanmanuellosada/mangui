@@ -18,8 +18,8 @@ Objective: move mangui off Supabase Auth to Better Auth + own Postgres/PostgREST
 | T1 | S1 | inline | done | (vault note) |
 | T2 | S2 | inline | done | ac1e8e5 |
 | T3 | S3, S4 | inline | done | e2e3764, 3b0e099 |
-| T4 | S6 | inline | partial: email login verified in browser; Google needs OAuth client credentials | 3b0e099 |
-| T5 | S5, S6 | inline | pending: user signs in with own password + Google, then down -v and delete dumps | |
+| T4 | S6 | inline | done | 3b0e099, 748046a |
+| T5 | S5, S6 | inline | done | (this commit) |
 
 ## Log
 
@@ -27,3 +27,4 @@ Objective: move mangui off Supabase Auth to Better Auth + own Postgres/PostgREST
 - **L2:** Survey done read-only via the Supabase connector and the code. Key difference from wapy: 67 client files query data from the browser, so PostgREST must be reachable by the browser → same-origin proxy route `/rest/v1/*` in the app that signs the JWT from the Better Auth session (PostgREST stays internal).
 - **L3 (2026-12-07):** T2 smoke-tested on a throwaway Postgres (sign-up, unverified sign-in rejected, Google redirect_uri). T3: 27 table counts identical to Supabase, 164 policies, 7 users (6 hashes + demo). T4: real login in Chrome with a temporary known hash on the local copy (restored afterwards), dashboard and movements render; RLS checks through /rest/v1 (821 own rows, anon 0, forged Authorization ignored, cross-user insert 403, billing trigger). Bug found and fixed: replacing client.auth made supabase-js lose the token on the server (fixed with accessToken, regression test added). Risk: item 2 (auth/guards) → independent security review launched.
 - **L4 (2026-12-07):** Independent security review: no blockers. Fixed in 748046a: open redirect in /auth/callback, Origin check on /rest/v1 writes, demo account lockout via Better Auth endpoints, auth links in production logs (AUTH_EMAIL_LOG), cookie cache 60s, Google no longer a trusted provider; all rechecked live. 528 tests green. Deploy follow-ups recorded in the vault note. Stack left running with the dumps until the user tests Google (needs GOOGLE_CLIENT_ID/SECRET and redirect URI http://localhost:3000/api/auth/callback/google).
+- **L5 (2026-12-07, user, verbatim):** "si las dos funcionan". The user signed in with own password and with Google; DB still had 7 users and the user's account had credential + google linked (821 movements). New Google OAuth client in GCP project "Mangui" (907490129546); the Supabase one (716883666077) is not accessible from this account. Stack stopped with `docker compose down -v`; dumps 10/20/40 deleted. mangui 2 closed.
