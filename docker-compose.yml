@@ -32,6 +32,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       CRON_SECRET: local-cron-secret
+      # No Resend key here: auth emails (confirm, reset) go to the app log.
+      AUTH_EMAIL_LOG: "1"
     depends_on:
       db:
         condition: service_healthy

@@ -32,8 +32,24 @@ const FORWARD_RESPONSE_HEADERS = [
   "preference-applied",
 ]
 
+const SAFE_METHODS = new Set(["GET", "HEAD"])
+
+function sameOrigin(req: NextRequest): boolean {
+  const expected = process.env.BETTER_AUTH_URL
+    ? new URL(process.env.BETTER_AUTH_URL).origin
+    : req.nextUrl.origin
+  return req.headers.get("origin") === expected
+}
+
 async function forward(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params
+  if (path.some((segment) => segment === "." || segment === "..")) {
+    return Response.json({ message: "Invalid path" }, { status: 400 })
+  }
+  // The session cookie authorizes writes, so they must come from the app itself.
+  if (!SAFE_METHODS.has(req.method) && !sameOrigin(req)) {
+    return Response.json({ message: "Forbidden" }, { status: 403 })
+  }
   const user = await getSessionUser(req.headers)
   const token = signPostgrestToken(
     user ? { role: "authenticated", sub: user.id } : { role: "anon" }

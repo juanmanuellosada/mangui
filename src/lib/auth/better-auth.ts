@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth"
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
 import { nextCookies } from "better-auth/next-js"
 import { hashPassword, verifyPassword } from "better-auth/crypto"
 import bcrypt from "bcryptjs"
@@ -21,11 +22,17 @@ const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL
 
 /**
  * Sends an auth email without awaiting it (avoids timing leaks). Without
- * RESEND_API_KEY (local copy) the link is logged instead of emailed.
+ * RESEND_API_KEY the link is only written to the log when AUTH_EMAIL_LOG=1
+ * (the local Docker copy): reset links in production logs would let anyone
+ * with log access take over accounts.
  */
 function deliver(to: string, subject: string, intro: string, url: string) {
   if (!process.env.RESEND_API_KEY) {
-    console.info(`[auth email] to=${to} subject="${subject}" url=${url}`)
+    if (process.env.AUTH_EMAIL_LOG === "1") {
+      console.info(`[auth email] to=${to} subject="${subject}" url=${url}`)
+    } else {
+      console.error(`[auth email] RESEND_API_KEY not set — "${subject}" not sent`)
+    }
     return
   }
   const html = `<p>${intro}</p><p><a href="${url}">${url}</a></p><p>Si no fuiste vos, ignorá este mail.</p>`
@@ -33,6 +40,18 @@ function deliver(to: string, subject: string, intro: string, url: string) {
     console.error("[auth email] send failed", err)
   )
 }
+
+const DEMO_BLOCKED_PATHS = new Set([
+  "/change-password",
+  "/set-password",
+  "/update-user",
+  "/change-email",
+  "/delete-user",
+  "/link-social",
+  "/unlink-account",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+])
 
 const google =
   process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
@@ -67,10 +86,14 @@ export const auth = betterAuth({
   session: {
     // Every browser data request goes through /rest/v1 and reads the session:
     // a short signed cookie cache avoids a database round trip each time.
-    cookieCache: { enabled: true, maxAge: 5 * 60 },
+    // Kept short: a revoked session (sign-out elsewhere, password reset,
+    // deleted account) keeps working through the cache until it expires.
+    cookieCache: { enabled: true, maxAge: 60 },
   },
   account: {
-    accountLinking: { enabled: true, trustedProviders: ["google"] },
+    // Google links to the user with the same email only when Google reports
+    // the email as verified (not a trusted provider: no blind linking).
+    accountLinking: { enabled: true },
   },
   emailAndPassword: {
     enabled: true,
@@ -106,6 +129,17 @@ export const auth = betterAuth({
     },
   },
   socialProviders: google,
+  hooks: {
+    // The demo password is public: block every endpoint that would let a
+    // visitor change the shared demo account's credentials or profile.
+    before: createAuthMiddleware(async (ctx) => {
+      if (!DEMO_BLOCKED_PATHS.has(ctx.path)) return
+      const session = await getSessionFromCtx(ctx)
+      if ((session?.user as { isDemo?: boolean } | undefined)?.isDemo) {
+        throw new APIError("FORBIDDEN", { message: "No disponible en el modo demo." })
+      }
+    }),
+  },
   databaseHooks: {
     account: {
       create: {

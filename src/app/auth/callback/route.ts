@@ -9,12 +9,13 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const rawNext = searchParams.get("next") ?? "/inicio";
 
-  // Sanitize `next` — must be a relative path, not a protocol-relative or absolute URL.
-  const next =
-    rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/inicio";
+  // Only a plain app path: "/\\evil.com" or "/%09/evil.com" would otherwise
+  // resolve to another host.
+  const next = /^\/[A-Za-z0-9_\-/]*$/.test(rawNext) && !rawNext.startsWith("//") ? rawNext : "/inicio";
+  const base = process.env.BETTER_AUTH_URL ?? request.nextUrl.origin;
 
   if (searchParams.get("error")) {
-    return NextResponse.redirect(new URL("/login?error=oauth", request.url));
+    return NextResponse.redirect(new URL("/login?error=oauth", base));
   }
-  return NextResponse.redirect(new URL(next, request.url));
+  return NextResponse.redirect(new URL(next, base));
 }
