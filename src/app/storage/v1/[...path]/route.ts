@@ -34,21 +34,13 @@ export const dynamic = "force-dynamic"
  */
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
-const ALLOWED_TYPES: Record<StorageBucketName, (type: string) => boolean> = {
-  icons: (t) => IMAGE_TYPES.has(t),
-  attachments: (t) => IMAGE_TYPES.has(t) || t === "application/pdf",
-}
+// Any image (the pickers accept image/*), plus PDF for attachments.
+const IMAGE_TYPE = /^image\/[a-z0-9.+-]+$/
 
-const IMAGE_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-  "image/svg+xml",
-  "image/heic",
-  "image/heif",
-])
+const ALLOWED_TYPES: Record<StorageBucketName, (type: string) => boolean> = {
+  icons: (t) => IMAGE_TYPE.test(t),
+  attachments: (t) => IMAGE_TYPE.test(t) || t === "application/pdf",
+}
 
 const SANDBOX_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
@@ -66,10 +58,16 @@ function sameOrigin(req: NextRequest): boolean {
   return req.headers.get("origin") === expected
 }
 
-/** Object key from path segments, or null if it is empty or escapes the bucket. */
+/**
+ * Object key from path segments, or null if it is empty or could escape its
+ * folder. Next decodes each segment, so `%2F` arrives as a `/` inside one
+ * segment: those are rejected too, as are `\\` and control characters.
+ */
 function objectKey(segments: string[]): string | null {
   if (segments.length === 0) return null
-  if (segments.some((s) => s === "" || s === "." || s === ".." || s.includes("\\"))) return null
+  const unsafe = (s: string) =>
+    s === "" || s === "." || s === ".." || s.includes("/") || s.includes("\\") || /[\u0000-\u001f\u007f]/.test(s)
+  if (segments.some(unsafe)) return null
   return segments.join("/")
 }
 
@@ -145,7 +143,10 @@ async function write(req: NextRequest, { params }: { params: Promise<{ path: str
     if (!bucket || !isStorageBucket(bucket) || !key) return fail(404, "Not found")
     if (!ownsKey(user, key)) return fail(403, "Forbidden")
     const body = (await req.json().catch(() => ({}))) as { expiresIn?: unknown }
-    const expiresIn = typeof body.expiresIn === "number" ? body.expiresIn : 60
+    const expiresIn = body.expiresIn === undefined ? 60 : body.expiresIn
+    if (typeof expiresIn !== "number" || !Number.isFinite(expiresIn) || expiresIn <= 0) {
+      return fail(400, "Invalid expiresIn")
+    }
     if (!(await objectExists(bucket, key))) return fail(404, "Object not found")
     const token = signStorageToken(bucket, key, expiresIn)
     return Response.json(
@@ -180,7 +181,9 @@ async function write(req: NextRequest, { params }: { params: Promise<{ path: str
     const key = objectKey(path.slice(2))
     if (!bucket || !isStorageBucket(bucket) || !key) return fail(404, "Not found")
     if (!ownsKey(user, key)) return fail(403, "Forbidden")
-    const declared = Number(req.headers.get("content-length") ?? "0")
+    // Browsers always send the length; without it the body would be buffered unbounded.
+    const declared = Number(req.headers.get("content-length"))
+    if (!req.headers.get("content-length") || !Number.isFinite(declared)) return fail(411, "Length required")
     if (declared > MAX_UPLOAD_BYTES + 64 * 1024) return fail(413, "The file is too large")
     const file = await uploadFile(req)
     if (!file || file.bytes.byteLength === 0) return fail(400, "Missing file")

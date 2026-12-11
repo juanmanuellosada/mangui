@@ -23,7 +23,7 @@ vi.mock("@/lib/storage/s3", () => ({
     const obj = store.get(`${bucket}/${key}`)
     if (!obj) return null
     return {
-      body: new Response(obj.bytes).body,
+      body: new Response(new Blob([obj.bytes as Uint8Array<ArrayBuffer>])).body,
       contentType: obj.type,
       contentLength: obj.bytes.byteLength,
     }
@@ -39,22 +39,34 @@ const OTHER = "22222222-2222-2222-2222-222222222222"
 function call(
   handler: typeof GET,
   path: string,
-  init: { method?: string; body?: BodyInit; headers?: Record<string, string> } = {}
+  init: { method?: string; body?: BodyInit; headers?: Record<string, string>; segments?: string[] } = {}
 ) {
   const req = new NextRequest(`${ORIGIN}/storage/v1/${path}`, {
     method: init.method ?? "GET",
     body: init.body,
     headers: init.headers,
   })
-  const segments = path.split("?")[0].split("/")
+  // Next hands the handler decoded segments; `segments` lets a test pass them as Next would.
+  const segments = init.segments ?? path.split("?")[0].split("/")
   return handler(req, { params: Promise.resolve({ path: segments }) })
 }
 
-function upload(bucket: string, key: string, type = "image/png", origin = ORIGIN) {
+/** Multipart body with the length header a browser sends. */
+async function multipart(form: FormData) {
+  const encoded = new Request("http://x", { method: "POST", body: form })
+  const body = new Uint8Array(await encoded.arrayBuffer())
+  return {
+    body,
+    headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength) },
+  }
+}
+
+async function upload(bucket: string, key: string, type = "image/png", origin = ORIGIN) {
   const form = new FormData()
   form.append("cacheControl", "3600")
   form.append("", new Blob([new Uint8Array([1, 2, 3])], { type }), "file")
-  return call(POST, `object/${bucket}/${key}`, { method: "POST", body: form, headers: { origin } })
+  const { body, headers } = await multipart(form)
+  return call(POST, `object/${bucket}/${key}`, { method: "POST", body, headers: { ...headers, origin } })
 }
 
 function signIn(id: string, isDemo = false) {
@@ -102,11 +114,57 @@ describe("/storage/v1 gateway", () => {
     expect(store.size).toBe(0)
   })
 
+  it("rejects encoded slashes and control characters inside a decoded segment", async () => {
+    signIn(OWNER)
+    await upload("attachments", `${OWNER}/f.png`)
+    currentUser = null
+    // `%2F` is decoded by Next into a `/` inside one segment.
+    const escape = await call(GET, "object/public/icons/x", {
+      segments: ["object", "public", "icons", `x/../../attachments/${OWNER}/f.png`],
+    })
+    expect(escape.status).toBe(404)
+    const nul = await call(GET, "object/public/icons/a", { segments: ["object", "public", "icons", OWNER, "a\u0000b"] })
+    expect(nul.status).toBe(404)
+    signIn(OWNER)
+    const form = new FormData()
+    form.append("", new Blob([new Uint8Array([1])], { type: "image/png" }), "file")
+    const mp = await multipart(form)
+    const write = await call(POST, "object/icons/x", {
+      method: "POST",
+      body: mp.body,
+      headers: { ...mp.headers, origin: ORIGIN },
+      segments: ["object", "icons", `${OWNER}/../${OTHER}`, "a.png"],
+    })
+    expect(write.status).toBe(404)
+    expect(store.size).toBe(1)
+  })
+
+  it("rejects a signed URL request with an invalid expiresIn", async () => {
+    signIn(OWNER)
+    await upload("attachments", `${OWNER}/f.png`)
+    const res = await call(POST, `object/sign/attachments/${OWNER}/f.png`, {
+      method: "POST",
+      body: JSON.stringify({ expiresIn: "soon" }),
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+    })
+    expect(res.status).toBe(400)
+  })
+
   it("only accepts images in icons and images or PDF in attachments", async () => {
     signIn(OWNER)
     expect((await upload("icons", `${OWNER}/a.html`, "text/html")).status).toBe(415)
+    expect((await upload("icons", `${OWNER}/a.bmp`, "image/bmp")).status).toBe(200)
     expect((await upload("icons", `${OWNER}/a.pdf`, "application/pdf")).status).toBe(415)
     expect((await upload("attachments", `${OWNER}/a.pdf`, "application/pdf")).status).toBe(200)
+  })
+
+  it("rejects an upload without a length", async () => {
+    signIn(OWNER)
+    const form = new FormData()
+    form.append("", new Blob([new Uint8Array([1])], { type: "image/png" }), "file")
+    const res = await call(POST, `object/icons/${OWNER}/a.png`, { method: "POST", body: form, headers: { origin: ORIGIN } })
+    expect(res.status).toBe(411)
+    expect(store.size).toBe(0)
   })
 
   it("does not overwrite an existing object without x-upsert", async () => {
