@@ -24,10 +24,10 @@ Objective: move mangui off Supabase Auth to Better Auth + own Postgres/PostgREST
 | T3 | S3, S4 | inline | done | e2e3764, 3b0e099 |
 | T4 | S6 | inline | done | 3b0e099, 748046a |
 | T5 | S5, S6 | inline | done | (this commit) |
-| T6 | S8 | inline | open | |
-| T7 | S9 | inline | open | |
-| T8 | S7, S8, S9 | inline (remote) | open | |
-| T9 | S10 | inline | open | |
+| T6 | S8 | inline | done | b069203, 99ef0d1, c5e6487 |
+| T7 | S9 | inline | done | b069203, 05c66cc |
+| T8 | S7, S8, S9 | inline (remote) | done | (Coolify) |
+| T9 | S10 | inline | blocked: Google redirect URI (user) | (vault note) |
 
 ## Log
 
@@ -38,3 +38,5 @@ Objective: move mangui off Supabase Auth to Better Auth + own Postgres/PostgREST
 - **L5 (2026-12-07, user, verbatim):** "si las dos funcionan". The user signed in with own password and with Google; DB still had 7 users and the user's account had credential + google linked (821 movements). New Google OAuth client in GCP project "Mangui" (907490129546); the Supabase one (716883666077) is not accessible from this account. Stack stopped with `docker compose down -v`; dumps 10/20/40 deleted. mangui 2 closed.
 - **L6 (2026-12-11, user request, verbatim):** "🖥️ mangui 3: Storage en RustFS y app en Coolify, con datos copiados — Nota: Desplegar mis proyectos en un VPS.md (\"wapy 3\" como modelo). Revisar antes df -h y la RAM libre en vps-sp-1. Crear los buckets icons (público) y attachments (privado, con URL firmada) en RustFS y copiar los archivos de Supabase. Crear la base y la app mangui en Coolify, con un subdominio temporal sslip.io, https y noindex. Producción sigue en Vercel + Supabase. Criterio de listo: mangui responde en el subdominio temporal, entro con Google, veo mis datos y los íconos y adjuntos cargan; está anotado como \"mangui 3\"."
 - **L7 (2026-12-11):** Preflight on vps-sp-1: `/` 154G, 128G free (18%); RAM 7.6Gi, 4.6Gi available; swap 4G with 2.6G in use. Storage is ~17 MB (icons 1.35 MB, attachments 16 MB), so disk is not a concern; RAM is enough for db + PostgREST + RustFS + app (~500 MB in wapy) but swap is already busy. Tasks: T6 storage gateway + S3 adapter (code, Risk item 2: access control on files → independent verifier); T7 noindex on sslip hosts + URL rewrite script + storage copy; T8 Coolify resources and data copy; T9 end-to-end check (Google login needs the sslip redirect URI added to the "Mangui" OAuth client by the user) and vault note "mangui 3".
+- **L8 (2026-12-11):** Independent security review of the storage gateway: one blocker, fixed in 99ef0d1 with a regression test. Next decodes %2F inside a catch-all segment, which allowed `../` to reach S3 on a public icon read. The same commit also covers missing Content-Length (411), invalid expiresIn (400) and `image/*` again. Deployed on Coolify (project mangui: mangui-db, mangui-rest, mangui-s3 with no domain, app on branch vps at https://mangui.18-231-64-171.sslip.io). Data identical to Supabase: 26 tables, 164 policies, 8 users; 11 icons and 45 attachments, bytes equal. 8 icon URLs rewritten. The app uses the non-superuser role mangui_auth. Live checks with a temporary session: data, icons, signed attachments, upload and delete pass; another user's folder 403; traversal 404; noindex; https. The malformed-multipart 500 was fixed in c5e6487. Cleanup done: temp session, Coolify token, server work folder, local dumps and keys. 543 tests green. Risk: item 2 (storage access control), independently verified.
+- **L9 (2026-12-11, user, verbatim):** "anota en la nota que queda pendiente eso y despues redireccionar al dominio real de prod para que apunte ahi". Pending: Google sign-in on the sslip copy (redirect URI to add in the "Mangui" OAuth client), then the production cutover of mangui.com.ar to the VPS (mangui 4). Both are recorded in the vault note.
