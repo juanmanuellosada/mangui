@@ -167,6 +167,18 @@ describe("/storage/v1 gateway", () => {
     expect(store.size).toBe(0)
   })
 
+  it("answers 400, not 500, to a malformed multipart body", async () => {
+    signIn(OWNER)
+    const body = '--b\r\nContent-Disposition: form-data; filename="a.png"\r\nContent-Type: image/png\r\n\r\nx\r\n--b--\r\n'
+    const res = await call(POST, `object/icons/${OWNER}/a.png`, {
+      method: "POST",
+      body,
+      headers: { origin: ORIGIN, "content-type": "multipart/form-data; boundary=b", "content-length": String(body.length) },
+    })
+    expect(res.status).toBe(400)
+    expect(store.size).toBe(0)
+  })
+
   it("does not overwrite an existing object without x-upsert", async () => {
     signIn(OWNER)
     expect((await upload("icons", `${OWNER}/a.png`)).status).toBe(200)

@@ -117,7 +117,8 @@ async function read(req: NextRequest, { params }: { params: Promise<{ path: stri
 async function uploadFile(req: NextRequest): Promise<{ bytes: Uint8Array; type: string } | null> {
   const contentType = req.headers.get("content-type") ?? ""
   if (contentType.startsWith("multipart/form-data")) {
-    const form = await req.formData()
+    const form = await req.formData().catch(() => null)
+    if (!form) return null
     for (const value of form.values()) {
       if (typeof value !== "string") {
         return { bytes: new Uint8Array(await value.arrayBuffer()), type: value.type }
