@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
         ],
       },
+      {
+        // Temporary VPS copies (*.sslip.io) must stay out of search engines.
+        source: "/(.*)",
+        has: [{ type: "host", value: "(?<host>.*\\.sslip\\.io)" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
     ]
   },
 };

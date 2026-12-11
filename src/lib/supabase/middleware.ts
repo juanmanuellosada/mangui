@@ -6,8 +6,9 @@ import { getSessionUser } from "@/lib/auth/session"
  * Enforces route protection with the Better Auth session.
  *
  * Public routes: /, /login, /register, /forgot-password, /reset-password, /offline, ...
- * /api/* and /rest/* are also bypassed — each route handles its own auth (cron and
- * AI routes are called without a user session; /rest signs anon without one).
+ * /api/*, /rest/* and /storage/* are also bypassed — each route handles its own auth
+ * (cron and AI routes are called without a user session; /rest signs anon without one;
+ * /storage serves public icons and signed files without a session).
  * Everything else requires authentication → redirect to /login.
  *
  * NOTE: Must be called from src/proxy.ts — not a standalone middleware.
@@ -30,7 +31,7 @@ export async function updateSession(request: NextRequest) {
 
   // Public paths — accessible without authentication
   const PUBLIC_EXACT = ["/"]
-  const PUBLIC_PREFIX = ["/api", "/rest", "/auth", "/login", "/register", "/forgot-password", "/reset-password", "/offline", "/privacidad", "/terminos", "/demo", "/calculadoras", "/comparar", "/para"]
+  const PUBLIC_PREFIX = ["/api", "/rest", "/storage", "/auth", "/login", "/register", "/forgot-password", "/reset-password", "/offline", "/privacidad", "/terminos", "/demo", "/calculadoras", "/comparar", "/para"]
   const isPublic =
     PUBLIC_EXACT.includes(pathname) ||
     PUBLIC_PREFIX.some((p) => pathname === p || pathname.startsWith(p + "/"))
