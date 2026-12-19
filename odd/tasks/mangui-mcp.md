@@ -26,8 +26,8 @@ Model: trazio's MCP (`~/Documentos/Proyectos/trazio-worktrees/vps`, Better Auth 
 | T1 | S2, S3, S7 | delegated (context backstop) | done | 00f0112, 550c0a4; smoke-mcp.mjs all checks passed locally; unit tests in src/lib/mcp/auth.test.ts |
 | T2 | S4 | delegated, with T1 | done | 550c0a4; src/lib/mcp/tools/read.test.ts; read tools exercised by smoke-mcp.mjs |
 | T3 | S5, S6, S7 | delegated, with T1 | done | 4d182fa, 550c0a4; batch.test.ts, correct.test.ts, server.test.ts; atomicity and no-delete checked against a real Postgres + PostgREST |
-| T4 | S3, S7 | independent verifier (Risk item 2: auth and OAuth) | pending | |
-| T5 | S8 | parent | pending | |
+| T4 | S3, S7 | independent verifier (Risk item 2: auth and OAuth) | done | S2–S7 pass, no blockers; probes added as tests (0235477, 134b283) |
+| T5 | S8 | parent | done (connector pending) | main c270d32, Coolify deploy s13msv79z4fk5bd8gtc5tm4w |
 | T6 | S9 | parent plus the owner | pending | |
 
 ## Log
@@ -65,3 +65,18 @@ Not exercised: Google end to end (needs real Google credentials); an already-sig
 The independent security verifier found no blockers. Its probes are now regression tests: `corregir_fila` with a `__proto__` key carrying `user_id` changes nothing but `note` (correct.test.ts; it already held, so there was no red step); in `scripts/vps/smoke-mcp.mjs`, a Better Auth session JWT (`GET /api/auth/token`) and the token response's `id_token` are both 401 as bearers, and a sign-in with a tampered `sig` is 400 `invalid_signature`.
 
 Consent phishing mitigation: the consent page shows the host of the redirect URI of the request (from the signed query; falls back to the client's registered URIs) and the line "Solo autorizá si reconocés esta dirección (para Claude: claude.ai).". Logic in `src/lib/mcp/consent.ts` (`redirectHosts`, tested red first in consent.test.ts); the smoke script checks the rendered consent page contains `claude.ai` and the warning.
+
+### 2026-12-19 — T5 deployed to production
+
+- Snapshot `vps-sp-1-pre-mangui-mcp-2026-12-19`.
+- `mcp-oauth-tables.sql` lacked grants: on the VPS the app connects as `mangui_auth`, which cannot create tables in `auth` and had DML only on the 4 Better Auth tables. A grant block was added (c270d32), and `mangui_auth` now has DML on all 12 auth tables.
+- Ran on `mangui-db`, in order: `mcp-oauth-tables.sql`, `mcp-batch.sql`, `mcp-delete-guard.sql` (`mcp_no_delete` on 27 tables). No errors; movements unchanged at 1387.
+- `main` fast-forwarded to `feat/mcp` (c270d32), pushed, and deployed.
+- Verified in production:
+  - home 200;
+  - protected-resource metadata `resource = https://www.mangui.com.ar/api/mcp`, and issuer `https://www.mangui.com.ar/api/auth` with registration, authorize and token endpoints;
+  - `POST /api/mcp` with no token → 401 with `WWW-Authenticate` `resource_metadata`;
+  - DCR registration works (the test client was deleted afterwards);
+  - demo sign-in, `/inicio` 200, and `/rest/v1/movements` still return 430 rows;
+  - no errors in the app logs.
+- Still pending for S8: the owner adds the connector in claude.ai (`https://www.mangui.com.ar/api/mcp`), signs in and authorizes, and then a read and a write tool are run through it.
