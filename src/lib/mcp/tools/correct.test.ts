@@ -90,6 +90,19 @@ describe("corregirFila column allow-list", () => {
     }
   )
 
+  it("never lets a __proto__ key smuggle user_id into the update", async () => {
+    const changes = JSON.parse('{"__proto__":{"user_id":"99999999-9999-4999-8999-999999999999"},"note":"x"}')
+    for (const table of ["movements", "transfers"] as const) {
+      const { result, updates } = await run(table, table === "movements" ? MOV : TRF, changes)
+      for (const update of updates) {
+        const sent = JSON.stringify(update)
+        expect(sent).not.toContain("user_id")
+        expect(sent).not.toContain("9999")
+      }
+      expect(result.ok === false || updates.length === 1).toBe(true)
+    }
+  })
+
   it("rejects an empty change set", async () => {
     const { result, updates } = await run("movements", MOV, {})
     expect(result.ok).toBe(false)
