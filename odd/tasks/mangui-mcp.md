@@ -1,0 +1,50 @@
+Objective: give the personal assistant a mangui MCP server (OAuth, claude.ai connector) so the daily Galicia reconciliation writes to the VPS database instead of Supabase.
+Branch: feat/mcp (from main e696573). Delivery: ask-on-risk. Test runner: vitest (`npm test`), plus `tsc` and `eslint`.
+Model: trazio's MCP (`~/Documentos/Proyectos/trazio-worktrees/vps`, Better Auth + `@better-auth/mcp`, `mcp-handler`).
+
+## Specs
+
+- **S1** — The user's request (verbatim): "mientras esperamos que cloudflare impacte todo habria que hacer un mcp para mangui para el asistente."
+- **S2** — The MCP lives inside the mangui app at `/api/mcp` (streamable HTTP, `mcp-handler`), on the same deploy as the app. It is protected by OAuth 2.1 issued by mangui's own Better Auth, with dynamic client registration, so it can be added as a custom connector in claude.ai. The RFC 9728 protected-resource and RFC 8414 authorization-server metadata are served under `/.well-known/`. A request without a valid token gets 401 plus `WWW-Authenticate`, and no tool runs.
+- **S3** — Every tool runs as the user who authorized the connection: a short PostgREST token for that user, so RLS applies exactly as in the app. Never `service_role`. A revoked or expired authorization stops working on the next request.
+- **S4** — Read tools cover what the reconciliation reads today:
+  - accounts with their current balance (`account_balances`);
+  - categories;
+  - movements filtered by account, date range, tag and text, paginated;
+  - transfers filtered by account and date range, paginated;
+  - `category_learning` and `auto_rules`.
+- **S5** — The batch write tool records an approved batch in one call: movements (each carrying the tag `galicia` when the caller asks for it, plus a note), transfers, and the `category_learning` bumps for the approved categorizations. It is all-or-nothing: either the whole batch is written or nothing is.
+- **S6** — The correction tool changes one row by id, only when asked: on `movements`, only `account_id`, `category_id`, `note`, `date` and `amount`; on `transfers`, only `from_account_id`, `to_account_id`, `from_amount`, `to_amount`, `note` and `date`.
+- **S7** — The MCP offers no delete, and no tool can change plan or billing fields. The demo account cannot write.
+- **S8** — Deployed on the VPS (`www.mangui.com.ar/api/mcp`), and verified end to end with a real OAuth client: register, authorize, call a read tool and a write tool against isolated data.
+- **S9** — The reconciliation skill on vps-asistente switches from the Supabase `execute_sql` connector to the mangui connector, and the guard rules are updated to match. This needs the owner to add the connector in claude.ai and access to vps-asistente.
+
+## Tasks
+
+| ID | Specs | Route | Status | Evidence |
+| --- | --- | --- | --- | --- |
+| T1 | S2, S3, S7 | delegated (context backstop) | done | 00f0112, 550c0a4; smoke-mcp.mjs all checks passed locally; unit tests in src/lib/mcp/auth.test.ts |
+| T2 | S4 | delegated, with T1 | done | 550c0a4; src/lib/mcp/tools/read.test.ts; read tools exercised by smoke-mcp.mjs |
+| T3 | S5, S6, S7 | delegated, with T1 | done | 4d182fa, 550c0a4; batch.test.ts, correct.test.ts, server.test.ts; atomicity and no-delete checked against a real Postgres + PostgREST |
+| T4 | S3, S7 | independent verifier (Risk item 2: auth and OAuth) | pending | |
+| T5 | S8 | parent | pending | |
+| T6 | S9 | parent plus the owner | pending | |
+
+## Log
+
+- **L1 (2026-12-19, user request, verbatim):** "ok si solo se perdieron sesiones no pasa nada. mientras esperamos que cloudflare impacte todo habria que hacer un mcp para mangui para el asistente."
+- **L2 (2026-12-19):** Context.
+  - After the mangui 5 cutover, the app writes to the VPS, but the assistant's reconciliation still writes through the Supabase `execute_sql` connector, which now points to the old database.
+  - Scope was taken from `~/Documentos/Proyectos/asistente/openspec/specs/bank-reconciliation/spec.md`.
+  - Decision: the tools are domain tools, not free SQL. There is no delete, following the owner's note "Nunca DELETE ni DDL: borrar lo hago yo en la app", and as in trazio.
+  - Reaching vps-asistente over SSH timed out on 2026-12-19, so T6 is pending access.
+
+### 2026-12-19 — T1-T3 implemented (branch feat/mcp, not pushed)
+
+Commits: 00f0112 (auth provider, metadata routes, consent page, auth tables), 4d182fa (mcp_apply_batch, delete guard, smoke script, compose job), 550c0a4 (MCP endpoint, grant check, tools).
+
+Evidence: `npx tsc --noEmit` clean; `npm run lint` no issues; `npm test` 53 files / 634 tests passed (80 new, under src/lib/mcp). `scripts/vps/smoke-mcp.mjs` against a local Postgres 17 + PostgREST + `next dev`: 401 with WWW-Authenticate and metadata, DCR, authorize with PKCE, consent, token (aud = /api/mcp), tools/list, reads, batch, DB-level atomicity, filters and pagination, correction (allowed and forbidden columns), cross-user isolation, MCP-tagged token cannot DELETE while an app token can, demo write refusal, revocation (delete-consent) gives 401 on the next request.
+
+Decisions: the consent screen lives at /api/mcp/consent (inside the allowed surfaces; trazio uses /oauth/consent). access tokens stay the Better Auth default (1 h); the PostgREST token per tool call lives 5 min (iat shifted back inside src/lib/mcp/client.ts because postgrest.ts is outside the surface and fixes a 1 h ttl). Revocation is a per-request lookup of auth."oauthConsent" (no cache). Correction keeps is_future in step with a corrected date, as the app does.
+
+Open: login-form.tsx redirects to /inicio after sign-in and is outside the surfaces, so a user who is NOT signed in when the connector starts must sign in and then restart the connection (already-signed-in users go straight to consent). No UI to revoke a connection yet (endpoint exists: POST /api/auth/oauth2/delete-consent). Production SQL, in order: scripts/vps/mcp-oauth-tables.sql, scripts/vps/mcp-batch.sql, optionally scripts/vps/mcp-delete-guard.sql; all before deploying.
