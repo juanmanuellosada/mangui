@@ -59,3 +59,9 @@ Evidence: red first for both (post-login module missing; ttl test got 4600 not 1
 
 Not exercised: Google end to end (needs real Google credentials); an already-signed-in user opening `/login?<oauth query>` (e.g. prompt=login) is sent to `/inicio` by `src/lib/supabase/middleware.ts`, outside the allowed surfaces.
 
+
+### 2026-12-19 — Verifier follow-ups (branch feat/mcp, not pushed)
+
+The independent security verifier found no blockers. Its probes are now regression tests: `corregir_fila` with a `__proto__` key carrying `user_id` changes nothing but `note` (correct.test.ts; it already held, so there was no red step); in `scripts/vps/smoke-mcp.mjs`, a Better Auth session JWT (`GET /api/auth/token`) and the token response's `id_token` are both 401 as bearers, and a sign-in with a tampered `sig` is 400 `invalid_signature`.
+
+Consent phishing mitigation: the consent page shows the host of the redirect URI of the request (from the signed query; falls back to the client's registered URIs) and the line "Solo autorizá si reconocés esta dirección (para Claude: claude.ai).". Logic in `src/lib/mcp/consent.ts` (`redirectHosts`, tested red first in consent.test.ts); the smoke script checks the rendered consent page contains `claude.ai` and the warning.
