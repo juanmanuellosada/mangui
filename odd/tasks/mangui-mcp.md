@@ -48,3 +48,14 @@ Evidence: `npx tsc --noEmit` clean; `npm run lint` no issues; `npm test` 53 file
 Decisions: the consent screen lives at /api/mcp/consent (inside the allowed surfaces; trazio uses /oauth/consent). access tokens stay the Better Auth default (1 h); the PostgREST token per tool call lives 5 min (iat shifted back inside src/lib/mcp/client.ts because postgrest.ts is outside the surface and fixes a 1 h ttl). Revocation is a per-request lookup of auth."oauthConsent" (no cache). Correction keeps is_future in step with a corrected date, as the app does.
 
 Open: login-form.tsx redirects to /inicio after sign-in and is outside the surfaces, so a user who is NOT signed in when the connector starts must sign in and then restart the connection (already-signed-in users go straight to consent). No UI to revoke a connection yet (endpoint exists: POST /api/auth/oauth2/delete-consent). Production SQL, in order: scripts/vps/mcp-oauth-tables.sql, scripts/vps/mcp-batch.sql, optionally scripts/vps/mcp-delete-guard.sql; all before deploying.
+
+### 2026-12-19 — Follow-up: OAuth login flow and PostgREST ttl (branch feat/mcp, not pushed)
+
+Login: a user who is not signed in when the connector starts now comes back into the authorization flow. authorize sends the browser to `/login?<signed query>`; the form (via `oauthProviderClient`) sends that query with the credentials, and the sign-in response already carries the next step (`{redirect: true, url}`: the consent page, or the client's redirect if already consented). `src/lib/auth/post-login.ts` decides where to go: that URL only when the page carried a signed OAuth query (`sig`) and it is not a script/data/file URL; otherwise `redirectTo` (the login page now passes the proxy's `redirectTo` through) or `/inicio`. `redirectTo` goes through `safeAppPath`, the same same-app-path rule as `/auth/callback` (external, `//`, backslash and encoded variants are rejected; tests pin it). Google uses the same page: `signIn.social` carries the signed query and the server resumes the authorization after the Google callback; `callbackURL` is now `safeAppPath(redirectTo)`. Decision: the consent page stays at `/api/mcp/consent` (the mcp plugin accepts any `consentPage`; moving it gains nothing and keeps the feature in one place).
+
+ttl: `signPostgrestToken(claims, now, ttlSeconds = 3600)`; `client_id` is now a declared claim. `src/lib/mcp/client.ts` passes 300 s instead of shifting `iat`.
+
+Evidence: red first for both (post-login module missing; ttl test got 4600 not 1300). `smoke-mcp.mjs` gained "not signed in: authorize -> login -> consent -> code -> working token" and passes with all other checks against a local Postgres 17 + PostgREST + `next dev`.
+
+Not exercised: Google end to end (needs real Google credentials); an already-signed-in user opening `/login?<oauth query>` (e.g. prompt=login) is sent to `/inicio` by `src/lib/supabase/middleware.ts`, outside the allowed surfaces.
+

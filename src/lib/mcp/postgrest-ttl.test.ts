@@ -7,7 +7,10 @@ import { signPostgrestToken } from "@/lib/supabase/postgrest"
 const payloadOf = (token: string) => JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString())
 
 describe("signPostgrestToken ttl", () => {
-  beforeEach(() => vi.stubEnv("POSTGREST_JWT_SECRET", "test-secret"))
+  beforeEach(() => {
+    vi.stubEnv("POSTGREST_URL", "http://rest:3000")
+    vi.stubEnv("POSTGREST_JWT_SECRET", "test-secret")
+  })
   afterEach(() => vi.unstubAllEnvs())
 
   it("keeps one hour as the default lifetime and accepts a shorter ttl", () => {
