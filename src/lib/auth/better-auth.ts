@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth"
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
 import { nextCookies } from "better-auth/next-js"
 import { hashPassword, verifyPassword } from "better-auth/crypto"
+import { jwt } from "better-auth/plugins"
+import { mcp } from "@better-auth/mcp"
 import bcrypt from "bcryptjs"
 import { Pool } from "pg"
 import { sendEmail } from "@/lib/email"
@@ -19,6 +21,13 @@ import { sendEmail } from "@/lib/email"
  */
 
 const appUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL
+
+/**
+ * Canonical MCP resource: access tokens are audience-bound to exactly this
+ * URL, and clients write it as the connector URL. The localhost fallback only
+ * keeps the module importable when no URL is configured (builds, tests).
+ */
+export const mcpResource = `${(appUrl ?? "http://localhost:3000").replace(/\/$/, "")}/api/mcp`
 
 /**
  * Sends an auth email without awaiting it (avoids timing leaks). Without
@@ -159,7 +168,20 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [nextCookies()],
+  plugins: [
+    jwt(),
+    // OAuth 2.1 provider for the MCP connector (/api/mcp). Dynamic client
+    // registration stays open: that is how the claude.ai connector registers.
+    // Every registered client still needs the owner's explicit consent.
+    mcp({
+      loginPage: "/login",
+      consentPage: "/api/mcp/consent",
+      resource: mcpResource,
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+    }),
+    nextCookies(),
+  ],
 })
 
 export type Session = typeof auth.$Infer.Session
