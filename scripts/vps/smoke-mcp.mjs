@@ -372,6 +372,58 @@ await check("the demo user reads but every write tool is refused", async () => {
   assert.equal(c.isError, true);
 });
 
+await check("not signed in: authorize -> login -> consent -> code -> working token", async () => {
+  const reg = await call("/api/auth/oauth2/register", {
+    method: "POST",
+    json: { client_name: "Smoke MCP (signed out)", redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: "none", grant_types: ["authorization_code"], response_types: ["code"] },
+  });
+  assert.ok([200, 201].includes(reg.status), JSON.stringify(reg.body));
+  const clientId = reg.body.client_id;
+  clients.push(clientId);
+  const verifier = b64url(randomBytes(32));
+  const query = new URLSearchParams({
+    response_type: "code", client_id: clientId, redirect_uri: REDIRECT_URI,
+    code_challenge: b64url(createHash("sha256").update(verifier).digest()), code_challenge_method: "S256",
+    state: "s", scope: "openid offline_access", resource: RESOURCE,
+  });
+
+  // 1. No session: the authorize endpoint sends the browser to the login page with a signed query.
+  const jar = new Jar();
+  const authorize = await call(`/api/auth/oauth2/authorize?${query}`, { jar });
+  const loginUrl = new URL(authorize.location ?? authorize.body?.url ?? "", BASE);
+  assert.equal(loginUrl.pathname, "/login", `authorize ${authorize.status} ${authorize.location}`);
+  assert.ok(loginUrl.searchParams.get("sig"), "the login URL must carry the signed query");
+  const page = await fetch(loginUrl, { redirect: "manual" });
+  assert.equal(page.status, 200, "the login page must render with the OAuth query");
+
+  // 2. The login form sends the page's signed query along with the credentials
+  //    (oauthProviderClient does this in the browser) and must be told to go back to authorize.
+  const { rows } = await pool.query(`select email from auth.users where id = $1`, [OWNER_ID]);
+  const signed = await call("/api/auth/sign-in/email", {
+    method: "POST", jar,
+    json: { email: rows[0].email, password: PASSWORD, oauth_query: loginUrl.search.slice(1) },
+  });
+  assert.equal(signed.status, 200, JSON.stringify(signed.body));
+  assert.equal(signed.body.redirect, true, JSON.stringify(signed.body));
+  // The server resumes the authorization inside the sign-in call: the answer is the consent page, not /inicio.
+  const consentUrl = new URL(signed.body.url, BASE);
+  assert.equal(consentUrl.pathname, "/api/mcp/consent", signed.body.url);
+
+  // 3. Consent, then the client's redirect with a code.
+  const consent = await call("/api/auth/oauth2/consent", { method: "POST", jar, json: { accept: true, oauth_query: consentUrl.search.slice(1) } });
+  assert.equal(consent.status, 200, JSON.stringify(consent.body));
+  const finalUrl = new URL(consent.body.url ?? consent.body.redirect_uri);
+  assert.equal(`${finalUrl.origin}${finalUrl.pathname}`, REDIRECT_URI);
+  const code = finalUrl.searchParams.get("code");
+  assert.ok(code, "no authorization code");
+  const token = await call("/api/auth/oauth2/token", {
+    method: "POST",
+    form: { grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI, client_id: clientId, code_verifier: verifier, resource: RESOURCE },
+  });
+  assert.equal(token.status, 200, JSON.stringify(token.body));
+  assert.equal((await rpc(token.body.access_token, "tools/list", {})).status, 200);
+});
+
 await check("revoking the grant stops the very next request", async () => {
   assert.equal((await rpc(owner.access_token, "tools/list", {})).status, 200);
   const consents = await call("/api/auth/oauth2/get-consents", { jar: ownerJar });

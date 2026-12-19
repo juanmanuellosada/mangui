@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/auth/auth-client";
+import { hasPendingOAuth, postLoginTarget, safeAppPath } from "@/lib/auth/post-login";
 import { cn } from "@/lib/utils";
 
 const loginSchema = z.object({
@@ -37,9 +38,11 @@ function getAuthErrorMessage(code: string, status?: number): string {
 
 interface LoginFormProps {
   oauthError?: boolean;
+  /** Same-app path to open after signing in (set by the proxy). Validated again here. */
+  redirectTo?: string;
 }
 
-export function LoginForm({ oauthError }: LoginFormProps) {
+export function LoginForm({ oauthError, redirectTo }: LoginFormProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -54,7 +57,7 @@ export function LoginForm({ oauthError }: LoginFormProps) {
 
   async function onSubmit(values: LoginValues) {
     setLoading(true);
-    const { error } = await authClient.signIn.email({
+    const { data, error } = await authClient.signIn.email({
       email: values.email,
       password: values.password,
     });
@@ -65,14 +68,29 @@ export function LoginForm({ oauthError }: LoginFormProps) {
       return;
     }
 
-    router.push("/inicio");
+    // When the page was opened by an OAuth authorization (the MCP connector),
+    // the response already carries its next step (consent, then the client):
+    // follow it instead of opening the app.
+    const target = postLoginTarget({
+      data,
+      origin: window.location.origin,
+      oauthPending: hasPendingOAuth(window.location.search),
+      redirectTo,
+    });
+    if (target.kind === "oauth") {
+      window.location.assign(target.url);
+      return;
+    }
+    router.push(target.path);
     router.refresh();
   }
 
   async function handleGoogleSignIn() {
     const { error } = await authClient.signIn.social({
       provider: "google",
-      callbackURL: "/inicio",
+      // With a pending OAuth authorization the server resumes it after the
+      // Google callback and this URL is not used.
+      callbackURL: safeAppPath(redirectTo),
       errorCallbackURL: "/login?error=oauth",
     });
     if (error) {
