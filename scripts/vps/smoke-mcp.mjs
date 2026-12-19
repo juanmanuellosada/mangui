@@ -222,6 +222,15 @@ await check("OAuth: register, authorize, consent, token (audience-bound)", async
   assert.ok([claims.aud].flat().includes(RESOURCE), JSON.stringify(claims.aud));
 });
 
+await check("a Better Auth session JWT and an id_token are not accepted as MCP bearers", async () => {
+  const session = await call("/api/auth/token", { jar: ownerJar });
+  assert.equal(session.status, 200, JSON.stringify(session.body));
+  assert.ok(session.body.token, "expected a session JWT from /api/auth/token");
+  assert.equal((await rpc(session.body.token, "tools/list", {})).status, 401, "session JWT must not work as a bearer");
+  assert.ok(owner.id_token, "the token response should carry an id_token (scope openid)");
+  assert.equal((await rpc(owner.id_token, "tools/list", {})).status, 401, "id_token must not work as a bearer");
+});
+
 await check("tools/list: reads and the two write tools, nothing that deletes", async () => {
   const r = await rpc(owner.access_token, "tools/list", {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -399,6 +408,16 @@ await check("not signed in: authorize -> login -> consent -> code -> working tok
   // 2. The login form sends the page's signed query along with the credentials
   //    (oauthProviderClient does this in the browser) and must be told to go back to authorize.
   const { rows } = await pool.query(`select email from auth.users where id = $1`, [OWNER_ID]);
+  // A tampered signature must be refused, and nothing may sign in.
+  const forged = new URLSearchParams(loginUrl.search);
+  forged.set("sig", `${forged.get("sig").slice(0, -2)}${forged.get("sig").endsWith("A") ? "BB" : "AA"}`);
+  const tampered = await call("/api/auth/sign-in/email", {
+    method: "POST", jar: new Jar(),
+    json: { email: rows[0].email, password: PASSWORD, oauth_query: forged.toString() },
+  });
+  assert.equal(tampered.status, 400, JSON.stringify(tampered.body));
+  assert.match(JSON.stringify(tampered.body), /invalid_signature/);
+
   const signed = await call("/api/auth/sign-in/email", {
     method: "POST", jar,
     json: { email: rows[0].email, password: PASSWORD, oauth_query: loginUrl.search.slice(1) },
@@ -408,6 +427,11 @@ await check("not signed in: authorize -> login -> consent -> code -> working tok
   // The server resumes the authorization inside the sign-in call: the answer is the consent page, not /inicio.
   const consentUrl = new URL(signed.body.url, BASE);
   assert.equal(consentUrl.pathname, "/api/mcp/consent", signed.body.url);
+
+  const consentPage = await call(`${consentUrl.pathname}${consentUrl.search}`, { jar });
+  assert.equal(consentPage.status, 200);
+  assert.match(String(consentPage.body), /claude\.ai/, "the consent page must show where the user is sent back");
+  assert.match(String(consentPage.body), /reconocés esta dirección/);
 
   // 3. Consent, then the client's redirect with a code.
   const consent = await call("/api/auth/oauth2/consent", { method: "POST", jar, json: { accept: true, oauth_query: consentUrl.search.slice(1) } });
