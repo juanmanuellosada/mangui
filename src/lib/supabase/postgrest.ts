@@ -14,9 +14,11 @@ import type { Database } from "@/lib/database.types"
 export type PostgrestClaims = {
   role: "anon" | "authenticated" | "service_role"
   sub?: string
+  /** OAuth client behind the token (MCP connections); lets policies tell that traffic apart. */
+  client_id?: string
 }
 
-const TOKEN_TTL_SECONDS = 60 * 60
+const DEFAULT_TOKEN_TTL_SECONDS = 60 * 60
 
 function postgrestConfig() {
   const url = process.env.POSTGREST_URL
@@ -32,12 +34,13 @@ export function postgrestUrl(): string {
 
 export function signPostgrestToken(
   claims: PostgrestClaims,
-  now = Math.floor(Date.now() / 1000)
+  now = Math.floor(Date.now() / 1000),
+  ttlSeconds = DEFAULT_TOKEN_TTL_SECONDS
 ): string {
   const { secret } = postgrestConfig()
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url")
   const payload = Buffer.from(
-    JSON.stringify({ ...claims, iat: now, exp: now + TOKEN_TTL_SECONDS })
+    JSON.stringify({ ...claims, iat: now, exp: now + ttlSeconds })
   ).toString("base64url")
   const signature = createHmac("sha256", secret)
     .update(`${header}.${payload}`)
