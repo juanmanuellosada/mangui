@@ -44,6 +44,8 @@ services:
         condition: service_healthy
       rest:
         condition: service_started
+      db-mcp:
+        condition: service_completed_successfully
       s3-init:
         condition: service_completed_successfully
 
@@ -61,6 +63,23 @@ services:
       test: ["CMD", "pg_isready", "-U", "postgres", "-d", "mangui"]
       interval: 2s
       retries: 60
+
+  # MCP connector: applies the atomic batch function and the no-delete guard
+  # once the dumped schema has loaded (both files are idempotent, so running
+  # them on every `up` is fine). A one-shot job instead of init scripts because
+  # single files cannot be mounted into the read-only init directory.
+  db-mcp:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./scripts/vps:/sql:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - psql -h db -U postgres -d mangui -v ON_ERROR_STOP=1 -f /sql/mcp-batch.sql -f /sql/mcp-delete-guard.sql
+    depends_on:
+      db:
+        condition: service_healthy
 
   # PostgREST: serves the supabase-js .from()/.rpc() calls. The browser
   # reaches it only through the app's /rest/v1 route (localhost:3002 is for
