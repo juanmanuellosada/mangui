@@ -61,4 +61,15 @@ create index if not exists "oauthConsent_userId_idx" on "oauthConsent" ("userId"
 
 create unique index if not exists "oauthClientResource_clientId_resourceId_uidx" on "oauthClientResource" ("clientId", "resourceId");
 
+-- On the VPS the app connects as the non-superuser role mangui_auth, which
+-- only has DML on the Better Auth tables. Give it the same on the new ones.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mangui_auth') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON auth."jwks", auth."oauthClient", auth."oauthResource",
+      auth."oauthClientResource", auth."oauthRefreshToken", auth."oauthAccessToken",
+      auth."oauthConsent", auth."oauthClientAssertion" TO mangui_auth;
+  END IF;
+END $$;
+
 COMMIT;
