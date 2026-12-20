@@ -137,4 +137,8 @@ REVOKE ALL ON FUNCTION public.mcp_apply_batch(jsonb, jsonb, jsonb) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION public.mcp_apply_batch(jsonb, jsonb, jsonb) FROM anon;
 GRANT EXECUTE ON FUNCTION public.mcp_apply_batch(jsonb, jsonb, jsonb) TO authenticated;
 
+-- PostgREST caches the schema: without this, a new function answers PGRST202
+-- (404, "not found in the schema cache"). Delivered on COMMIT.
+NOTIFY pgrst, 'reload schema';
+
 COMMIT;
