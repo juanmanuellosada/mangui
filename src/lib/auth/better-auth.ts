@@ -31,16 +31,16 @@ export const mcpResource = `${(appUrl ?? "http://localhost:3000").replace(/\/$/,
 
 /**
  * Sends an auth email without awaiting it (avoids timing leaks). Without
- * RESEND_API_KEY the link is only written to the log when AUTH_EMAIL_LOG=1
+ * SMTP_HOST the link is only written to the log when AUTH_EMAIL_LOG=1
  * (the local Docker copy): reset links in production logs would let anyone
  * with log access take over accounts.
  */
 function deliver(to: string, subject: string, intro: string, url: string) {
-  if (!process.env.RESEND_API_KEY) {
+  if (!process.env.SMTP_HOST) {
     if (process.env.AUTH_EMAIL_LOG === "1") {
       console.info(`[auth email] to=${to} subject="${subject}" url=${url}`)
     } else {
-      console.error(`[auth email] RESEND_API_KEY not set — "${subject}" not sent`)
+      console.error(`[auth email] SMTP_HOST not set — "${subject}" not sent`)
     }
     return
   }

@@ -13,7 +13,7 @@ mangui es una app de finanzas personales diseñada para Argentina: multimoneda A
 | Auth & DB | Supabase (Postgres + Row Level Security) |
 | Data fetching | TanStack Query v5 |
 | Forms | react-hook-form + zod |
-| Email | Resend |
+| Email | nodemailer (SMTP, Amazon SES) |
 | Notificaciones push | web-push (VAPID) |
 | IA | Vercel AI SDK |
 | Gráficos | Recharts |
@@ -39,7 +39,7 @@ cp .env.example .env.local
 Variables necesarias para el desarrollo básico:
 - `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` — desde tu proyecto de Supabase en Settings > API.
 
-El resto de las variables (Resend, VAPID, AI Gateway) son opcionales hasta que implementes esas features.
+El resto de las variables (SMTP, VAPID, AI Gateway) son opcionales hasta que implementes esas features.
 
 ### 3. Correr en desarrollo
 

@@ -11,7 +11,7 @@ App de finanzas personales para Argentina, en producción en [www.mangui.com.ar]
 - react-hook-form + zod — formularios
 - Vercel AI SDK + Gemini (`gemini-2.5-flash`) — IA hosteada (Manguito)
 - Vitest — tests
-- Resend (email), web-push (notificaciones), MercadoPago (suscripciones)
+- nodemailer over SMTP with Amazon SES (email), web-push (notificaciones), MercadoPago (suscripciones)
 
 ## Comandos
 

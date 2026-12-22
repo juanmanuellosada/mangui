@@ -1,11 +1,8 @@
-"server-only";
+import "server-only";
 
 import { render } from "@react-email/render";
-import { Resend } from "resend";
+import nodemailer, { type Transporter } from "nodemailer";
 import { type ReactNode } from "react";
-
-const FROM_EMAIL =
-  process.env.RESEND_FROM_EMAIL ?? "mangui <hola@mangui.com.ar>";
 
 interface SendEmailOptions {
   to: string | string[];
@@ -22,11 +19,34 @@ interface SendEmailResult {
   error?: string;
 }
 
+let mailer: Transporter | null = null;
+
 /**
- * Send a transactional email via Resend.
+ * SMTP transport (Amazon SES in production, same setup as wody and wapy).
+ *
+ * SMTP_SECURE=true uses TLS from the start (port 465); otherwise the
+ * connection upgrades with STARTTLS (port 587).
+ */
+function getMailer(): Transporter {
+  if (!mailer) {
+    const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_SECURE } = process.env;
+    const secure = SMTP_SECURE === "true";
+    mailer = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port: SMTP_PORT ? Number(SMTP_PORT) : secure ? 465 : 587,
+      secure,
+      ...(SMTP_USER ? { auth: { user: SMTP_USER, pass: SMTP_PASS ?? "" } } : {}),
+    });
+  }
+  return mailer;
+}
+
+/**
+ * Send a transactional email over SMTP.
  *
  * Pass either `react` (a React Email component) or `html` (pre-rendered HTML).
  * `react` is rendered to HTML server-side via @react-email/render before sending.
+ * Without SMTP_HOST nothing is sent and an error result is returned.
  *
  * Example:
  *   import { WelcomeEmail } from "@/emails/welcome";
@@ -53,26 +73,23 @@ export async function sendEmail({
     return { error: "Either `react` or `html` must be provided." };
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) {
-    console.warn("[email] RESEND_API_KEY not set — skipping email");
-    return { error: "RESEND_API_KEY not configured" };
+  if (!process.env.SMTP_HOST) {
+    console.warn("[email] SMTP_HOST not set — skipping email");
+    return { error: "SMTP_HOST not configured" };
   }
 
-  const resend = new Resend(apiKey);
-
-  const { data, error } = await resend.emails.send({
-    from: FROM_EMAIL,
-    to,
-    subject,
-    html: resolvedHtml,
-    ...(replyTo ? { replyTo } : {}),
-  });
-
-  if (error) {
-    console.error("[email] Resend error:", error);
-    return { error: error.message };
+  try {
+    const info = await getMailer().sendMail({
+      from: process.env.EMAIL_FROM || "mangui <hola@mangui.com.ar>",
+      to,
+      subject,
+      html: resolvedHtml,
+      ...(replyTo ? { replyTo } : {}),
+    });
+    return { id: info.messageId };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[email] SMTP error:", message);
+    return { error: message };
   }
-
-  return { id: data?.id };
 }
